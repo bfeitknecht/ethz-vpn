@@ -70,12 +70,11 @@ EOF
 }
 
 function connected() {
-  coproc vpnc { stdbuf -oL "$VPN" state; }
-  while read -r line <&"${vpnc[0]}"; do
-    if [[ "$line" =~ Disconnected ]]; then
-      return 1
-    fi
-  done
+  if "$VPN" state | grep -q "Disconnected"; then
+    return 1
+  else
+    return 0
+  fi
 }
 
 function toggle() {
