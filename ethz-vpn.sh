@@ -39,7 +39,22 @@ die() {
 case "$(uname)" in
 Darwin)
   INTERFACE="utun193" # macOS permits only the name utun<number>
-  lookup() { security find-generic-password -s "$1" -w; }
+  # `security -w` prints a secret with umlauts as hex, without a mark. `-g` marks
+  # it: password: "abc" or password: 0x61C3BC  "a\303\274" (on stderr).
+  lookup() {
+    item="$(security find-generic-password -s "$1" -g 2>&1 >/dev/null)" || return 1
+    item="${item#*password: }"
+    case "$item" in
+    0x*)
+      item="${item#0x}"
+      printf "%s" "${item%% *}" | xxd -r -p
+      ;;
+    *)
+      item="${item#\"}"
+      printf "%s\n" "${item%\"}"
+      ;;
+    esac
+  }
   store() { security add-generic-password -a "$(id -un)" -s "$1" -U -w ${2:+"$2"}; }
   stats() { netstat -b -I "$INTERFACE"; }
   ;;
