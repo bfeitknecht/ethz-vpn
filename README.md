@@ -36,3 +36,7 @@ echo "alias vpn=$(pwd)/ethz-vpn.sh" >> ~/.zshrc # or similar for your shell
 `connect` and `disconnect` use `sudo`, because the tunnel needs root. Run `setup` again to change the credentials.
 
 The script is for students (`student-net`). For staff, change `REALM` in the script to `staff-net`.
+
+## License
+
+[MIT](LICENSE).
