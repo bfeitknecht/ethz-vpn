@@ -99,6 +99,8 @@ setup() {
   if wanted "$KEY_KURZ"; then
     printf 'ETHZ username (kürzel): '
     read -r kurz
+    # With an empty value, `security` asks for a password and stores it here.
+    [ -n "$kurz" ] || die "the username is empty."
     store "$KEY_KURZ" "$kurz"
   fi
   if wanted "$KEY_PASSWD"; then
