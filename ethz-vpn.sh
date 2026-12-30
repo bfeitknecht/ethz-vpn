@@ -117,7 +117,7 @@ setup() {
 
 connected() {
   pid="$(cat "$PID_FILE" 2>/dev/null)" || return 1
-  case "$(ps -o comm= -p "$pid")" in *openconnect*) ;; *) return 1 ;; esac
+  case "$(ps -o comm= -p "$pid" 2>/dev/null)" in *openconnect*) ;; *) return 1 ;; esac
 }
 
 # Print one value from the output of `openconnect --authenticate`.
