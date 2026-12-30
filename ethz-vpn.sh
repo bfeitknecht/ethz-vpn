@@ -5,7 +5,7 @@
 
 set -eu
 
-VERSION="v0.2.0"
+VERSION="v0.3.0"
 KEY_KURZ="ETHZ_KUERZEL"      # stored secret: ETHZ username (kürzel)
 KEY_PASSWD="ETHZ_VPN_PASSWD" # stored secret: ETHZ network password
 KEY_TOTP="ETHZ_TOTP_TOKEN"   # stored secret: ETHZ TOTP secret (base32)
