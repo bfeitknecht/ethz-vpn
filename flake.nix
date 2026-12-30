@@ -17,10 +17,12 @@
           packages =
             with pkgs;
             [
+              just
+              nixfmt
               openconnect
               shellcheck
               shfmt
-              nixfmt
+              unixtools.xxd # macOS has it; the tests need it
             ]
             ++ lib.optional stdenv.hostPlatform.isLinux libsecret;
         };
