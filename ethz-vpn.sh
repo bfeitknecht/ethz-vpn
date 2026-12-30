@@ -144,7 +144,8 @@ connect() {
   sudo -v
 
   # Log in without root. The secrets go through file descriptors, not through
-  # arguments. ETHZ accepts only the user agent "AnyConnect".
+  # arguments. ETHZ accepts only the user agent "AnyConnect". The exit code is 1
+  # for each fault, but openconnect prints the cause.
   auth="$(
     printf '%s\n' "$passwd" | "$openconnect" --config /dev/fd/3 \
       --token-mode=totp --passwd-on-stdin --non-inter --quiet \
@@ -152,7 +153,9 @@ connect() {
       --user="$kurz@$REALM.ethz.ch" --authenticate "$SERVER" 3<<EOF
 token-secret=base32:$totp
 EOF
-  )" || die "login failed. Run 'ethz-vpn.sh setup' to correct the credentials."
+  )" || die "login failed. openconnect shows the cause above.
+If it is the network, check the connection and try again.
+If it is the credentials, run 'ethz-vpn.sh setup' to correct them."
   resolve="$(field RESOLVE)"
   # openconnect can print the cookie without its name. It then misreads a
   # cookie that contains "=".
