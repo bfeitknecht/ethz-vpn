@@ -68,6 +68,15 @@ secret() {
   lookup "$1" 2>/dev/null || die "cannot read the secret '$1'. Run 'ethz-vpn.sh setup' first."
 }
 
+# The option --no-external-auth is new in openconnect 9.10. Before 9.10 came 9.01.
+check_version() {
+  case "$(LC_ALL=C openconnect --version)" in
+  "OpenConnect version v"[0-8].* | "OpenConnect version v9.0"*)
+    die "openconnect is too old. Install version 9.10 or newer."
+    ;;
+  esac
+}
+
 # True if the secret is missing or the user wants to replace it.
 wanted() {
   ! lookup "$1" >/dev/null 2>&1 || confirm "'$1' is already stored. Replace it?"
@@ -85,6 +94,7 @@ setup() {
     confirm "openconnect not found. Install it with Homebrew?" || die "setup aborted."
     brew install openconnect
   fi
+  check_version
 
   if wanted "$KEY_KURZ"; then
     printf 'ETHZ username (kürzel): '
@@ -120,6 +130,7 @@ connect() {
   fi
   openconnect="$(command -v openconnect)" ||
     die "openconnect not found. Run 'ethz-vpn.sh setup' first."
+  check_version
   kurz="$(secret "$KEY_KURZ")"
   passwd="$(secret "$KEY_PASSWD")"
   totp="$(secret "$KEY_TOTP")"

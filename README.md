@@ -7,7 +7,7 @@ It uses the open-source client [OpenConnect](https://www.infradead.org/openconne
 
 ## Dependencies
 
-- `openconnect`: on macOS, `setup` installs it with [Homebrew](https://brew.sh) if it is missing. On Linux, install it with your package manager.
+- `openconnect` 9.10 or newer: on macOS, `setup` installs it with [Homebrew](https://brew.sh) if it is missing. On Linux, install it with your package manager.
 - Linux only: `secret-tool` (package `libsecret-tools` or `libsecret`) and a running keyring, for example GNOME Keyring or KWallet.
 - The ETHZ TOTP secret: the long secret behind the QR code of your authenticator app, not the 6-digit code. The script makes the codes from it.
 
