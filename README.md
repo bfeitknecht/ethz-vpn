@@ -1,16 +1,17 @@
 # ETHZ VPN
 
-Little script for managing the ETHZ VPN on macOS.
+Little script for managing the ETHZ VPN on macOS and Linux. It is POSIX `sh`, so it does not need a specific shell.
 
 It uses the open-source client [OpenConnect](https://www.infradead.org/openconnect/). The Cisco Secure Client is not necessary.
 
 
 ## Dependencies
 
-- `openconnect`: if it is missing, `setup` installs it with [Homebrew](https://brew.sh).
+- `openconnect`: on macOS, `setup` installs it with [Homebrew](https://brew.sh) if it is missing. On Linux, install it with your package manager.
+- Linux only: `secret-tool` (package `libsecret-tools` or `libsecret`) and a running keyring, for example GNOME Keyring or KWallet.
 - The ETHZ TOTP secret: the long secret behind the QR code of your authenticator app, not the 6-digit code. The script makes the codes from it.
 
-The native `security` utility stores the credentials in the macOS Keychain. The TOTP secret is then on the same computer as the password, so lock your screen.
+The credentials are stored in the macOS Keychain (`security`) or the Linux keyring (`secret-tool`). The TOTP secret is then on the same computer as the password, so lock your screen.
 
 
 ## Installation

@@ -1,31 +1,30 @@
-#!/usr/bin/env bash
+#!/bin/sh
 #
-# Connect to the ETHZ VPN on macOS with openconnect.
-# This file must work with the bash 3.2 that macOS ships.
+# Connect to the ETHZ VPN with openconnect, on macOS and Linux.
+# This file is POSIX sh: do not use bash features.
 
-set -euo pipefail
+set -eu
 
 VERSION="v0.2.0"
-KEY_KURZ="ETHZ_KUERZEL"      # keychain item: ETHZ username (kürzel)
-KEY_PASSWD="ETHZ_VPN_PASSWD" # keychain item: ETHZ network password
-KEY_TOTP="ETHZ_TOTP_TOKEN"   # keychain item: ETHZ TOTP secret (base32)
+KEY_KURZ="ETHZ_KUERZEL"      # stored secret: ETHZ username (kürzel)
+KEY_PASSWD="ETHZ_VPN_PASSWD" # stored secret: ETHZ network password
+KEY_TOTP="ETHZ_TOTP_TOKEN"   # stored secret: ETHZ TOTP secret (base32)
 REALM="student-net"
 SERVER="https://sslvpn.ethz.ch/$REALM"
 PID_FILE="/var/run/ethz-vpn.pid"
-INTERFACE="utun193" # fixed name, so that `stats` can find it
 
 HELP_MESSAGE="\
 Usage: ethz-vpn.sh <command>
 
 Commands:
-    setup        Install openconnect and store the credentials
+    setup        Store the credentials (macOS: also install openconnect)
     connect      Connect to the VPN (with automatic 2FA)
     disconnect   Disconnect from the VPN
     toggle       Connect if disconnected, disconnect if connected
     status       Show the connection status (exit code 1 if disconnected)
     stats        Show the traffic of the VPN interface
 
-The credentials are stored in the macOS Keychain.
+The credentials are stored in the macOS Keychain or the Linux keyring.
 For further information visit https://github.com/bfeitknecht/ethz-vpn."
 
 die() {
@@ -33,31 +32,54 @@ die() {
   exit 1
 }
 
+# The parts that differ between the systems:
+#   lookup KEY          print a stored secret
+#   store KEY [VALUE]   store a secret; without VALUE, the tool asks for it,
+#                       because an argument would be visible in `ps`
+case "$(uname)" in
+Darwin)
+  INTERFACE="utun193" # macOS permits only the name utun<number>
+  lookup() { security find-generic-password -s "$1" -w; }
+  store() { security add-generic-password -a "$(id -un)" -s "$1" -U -w ${2:+"$2"}; }
+  stats() { netstat -b -I "$INTERFACE"; }
+  ;;
+Linux)
+  INTERFACE="ethz-vpn"
+  lookup() { secret-tool lookup service "$1"; }
+  store() {
+    if [ $# -gt 1 ]; then
+      printf '%s' "$2" | secret-tool store --label="$1" service "$1"
+    else
+      secret-tool store --label="$1" service "$1"
+    fi
+  }
+  stats() { ip -s link show dev "$INTERFACE"; }
+  ;;
+*) die "only macOS and Linux are supported." ;;
+esac
+
 confirm() {
-  local response
-  read -rp "$1 [y/N] " response
-  [[ "$response" =~ ^[Yy]$ ]]
+  printf '%s [y/N] ' "$1"
+  read -r response
+  case "$response" in [Yy]) ;; *) return 1 ;; esac
 }
 
 secret() {
-  security find-generic-password -s "$1" -w 2>/dev/null ||
-    die "cannot read keychain item '$1'. Run 'ethz-vpn.sh setup' first."
+  lookup "$1" 2>/dev/null || die "cannot read the secret '$1'. Run 'ethz-vpn.sh setup' first."
 }
 
-# True if the keychain item is missing or the user wants to replace it.
+# True if the secret is missing or the user wants to replace it.
 wanted() {
-  ! security find-generic-password -s "$1" &>/dev/null ||
-    confirm "Keychain item '$1' already exists. Replace it?"
-}
-
-# Let `security` ask for the value: an argument would be visible in `ps`.
-store() {
-  echo "$2"
-  security add-generic-password -a "$(id -un)" -s "$1" -U -w
+  ! lookup "$1" >/dev/null 2>&1 || confirm "'$1' is already stored. Replace it?"
 }
 
 setup() {
-  if ! command -v openconnect >/dev/null; then
+  if [ "$(uname)" = Linux ]; then
+    command -v secret-tool >/dev/null ||
+      die "secret-tool not found. Install it with your package manager (libsecret-tools or libsecret)."
+    command -v openconnect >/dev/null ||
+      die "openconnect not found. Install it with your package manager."
+  elif ! command -v openconnect >/dev/null; then
     command -v brew >/dev/null ||
       die "openconnect not found. Install Homebrew (https://brew.sh) and run setup again."
     confirm "openconnect not found. Install it with Homebrew?" || die "setup aborted."
@@ -65,28 +87,33 @@ setup() {
   fi
 
   if wanted "$KEY_KURZ"; then
-    local kurz
-    read -rp "ETHZ username (kürzel): " kurz
-    security add-generic-password -a "$(id -un)" -s "$KEY_KURZ" -U -w "$kurz"
+    printf 'ETHZ username (kürzel): '
+    read -r kurz
+    store "$KEY_KURZ" "$kurz"
   fi
   if wanted "$KEY_PASSWD"; then
-    store "$KEY_PASSWD" "Enter the ETHZ network password (twice)."
+    echo "Enter the ETHZ network password."
+    store "$KEY_PASSWD"
   fi
   if wanted "$KEY_TOTP"; then
-    store "$KEY_TOTP" "Enter the ETHZ TOTP secret (twice). This is the long secret, not the 6-digit code."
+    echo "Enter the ETHZ TOTP secret. This is the long secret, not the 6-digit code."
+    store "$KEY_TOTP"
   fi
 
   echo "Setup complete. Run 'ethz-vpn.sh connect' to connect."
 }
 
 connected() {
-  local pid
   pid="$(cat "$PID_FILE" 2>/dev/null)" || return 1
-  [[ "$(ps -o comm= -p "$pid")" == *openconnect* ]]
+  case "$(ps -o comm= -p "$pid")" in *openconnect*) ;; *) return 1 ;; esac
+}
+
+# Print one value from the output of `openconnect --authenticate`.
+field() {
+  printf '%s\n' "$auth" | sed -n "s/^$1='\(.*\)'\$/\1/p"
 }
 
 connect() {
-  local openconnect kurz passwd totp auth resolve
   if connected; then
     echo "Already connected."
     return
@@ -95,26 +122,33 @@ connect() {
     die "openconnect not found. Run 'ethz-vpn.sh setup' first."
   kurz="$(secret "$KEY_KURZ")"
   passwd="$(secret "$KEY_PASSWD")"
-  totp="$(secret "$KEY_TOTP" | tr -d ' ')"
+  totp="$(secret "$KEY_TOTP")"
+  totp="$(printf '%s' "$totp" | tr -d ' ')"
+  # openconnect before 9.21 needs the base32 padding
+  while [ $((${#totp} % 8)) -ne 0 ]; do totp="$totp="; done
 
   # The tunnel needs root. Ask now, before the login.
   sudo -v
 
-  # Log in without root. The secrets go through pipes, not through arguments.
-  # ETHZ accepts only the user agent "AnyConnect".
-  auth="$(printf '%s\n' "$passwd" | "$openconnect" \
-    --config <(printf 'token-secret=base32:%s\n' "$totp") \
-    --token-mode=totp --passwd-on-stdin --non-inter --quiet \
-    --useragent=AnyConnect --no-external-auth \
-    --user="$kurz@$REALM.ethz.ch" --authenticate "$SERVER")" ||
-    die "login failed. Run 'ethz-vpn.sh setup' to correct the credentials."
-
-  field() { sed -n "s/^$1='\(.*\)'\$/\1/p" <<<"$auth"; }
+  # Log in without root. The secrets go through file descriptors, not through
+  # arguments. ETHZ accepts only the user agent "AnyConnect".
+  auth="$(
+    printf '%s\n' "$passwd" | "$openconnect" --config /dev/fd/3 \
+      --token-mode=totp --passwd-on-stdin --non-inter --quiet \
+      --useragent=AnyConnect --no-external-auth \
+      --user="$kurz@$REALM.ethz.ch" --authenticate "$SERVER" 3<<EOF
+token-secret=base32:$totp
+EOF
+  )" || die "login failed. Run 'ethz-vpn.sh setup' to correct the credentials."
   resolve="$(field RESOLVE)"
+  # openconnect can print the cookie without its name. It then misreads a
+  # cookie that contains "=".
+  cookie="$(field COOKIE)"
+  case "$cookie" in *webvpn=*) ;; *) cookie="webvpn=$cookie" ;; esac
 
   # Everybody must be able to read the PID file.
   umask 022
-  field COOKIE | sudo "$openconnect" \
+  printf '%s\n' "$cookie" | sudo "$openconnect" \
     --cookie-on-stdin --useragent=AnyConnect \
     --servercert="$(field FINGERPRINT)" ${resolve:+--resolve="$resolve"} \
     --interface="$INTERFACE" --pid-file="$PID_FILE" \
@@ -128,13 +162,13 @@ disconnect() {
     echo "Not connected."
     return
   fi
-  sudo kill "$(cat "$PID_FILE")"
-  for _ in {1..20}; do
+  sudo kill "$pid"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 1
     if ! connected; then
       echo "Disconnected."
       return
     fi
-    sleep 0.5
   done
   die "openconnect did not stop."
 }
@@ -153,7 +187,7 @@ setup | connect | disconnect | status) "$1" ;;
 toggle) if connected; then disconnect; else connect; fi ;;
 stats)
   connected || die "not connected."
-  netstat -b -I "$INTERFACE"
+  stats
   ;;
 --version) echo "ethz-vpn.sh $VERSION" ;;
 -h | --help | help) echo "$HELP_MESSAGE" ;;

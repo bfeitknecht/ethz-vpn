@@ -6,16 +6,28 @@
   outputs =
     { nixpkgs, ... }:
     let
-      pkgs = nixpkgs.legacyPackages.aarch64-darwin;
+      systems = [
+        "aarch64-darwin"
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      shell =
+        pkgs:
+        pkgs.mkShellNoCC {
+          packages =
+            with pkgs;
+            [
+              openconnect
+              shellcheck
+              shfmt
+              nixfmt
+            ]
+            ++ lib.optional stdenv.hostPlatform.isLinux libsecret;
+        };
     in
     {
-      devShells.aarch64-darwin.default = pkgs.mkShellNoCC {
-        packages = with pkgs; [
-          openconnect
-          shellcheck
-          shfmt
-          nixfmt
-        ];
-      };
+      devShells = nixpkgs.lib.genAttrs systems (system: {
+        default = shell nixpkgs.legacyPackages.${system};
+      });
     };
 }
