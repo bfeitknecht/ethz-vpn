@@ -30,10 +30,12 @@ echo "alias vpn=$(pwd)/ethz-vpn.sh" >> ~/.zshrc # or similar for your shell
 ## Usage
 
 ```zsh
-./ethz-vpn.sh connect    # or disconnect, toggle, status, stats
+./ethz-vpn.sh connect    # or split, disconnect, toggle, status, stats
 ```
 
-`connect` and `disconnect` use `sudo`, because the tunnel needs root. Run `setup` again to change the credentials.
+`connect` sends all traffic through the VPN. `split` sends only the traffic to ETHZ addresses, for example Moodle. Use it together with Tailscale or another VPN. Use `connect` for publishers that check for an ETHZ address.
+
+`connect`, `split` and `disconnect` use `sudo`, because the tunnel needs root. Run `setup` again to change the credentials.
 
 The script is for students (`student-net`). For staff, change `REALM` in the script to `staff-net`.
 

@@ -24,13 +24,19 @@ stub sudo <<'EOF'
 EOF
 stub openconnect <<'EOF'
 case "$*" in
---version) echo "OpenConnect version ${OC_VERSION:-v9.12-unknown}" ;;
+--version)
+  echo "OpenConnect version ${OC_VERSION:-v9.12-unknown}"
+  echo "Default vpnc-script (override with --script): /etc/vpnc script"
+  ;;
 *--authenticate*)
   { cat && cat /dev/fd/3; } >"$DIR/login"
   [ -z "${OC_FAIL:-}" ] || { echo "$OC_FAIL" >&2 && exit 1; }
   printf "COOKIE='abc=def'\nCONNECT_URL='https://vpn.test/'\nFINGERPRINT='pin'\nRESOLVE="
   ;;
-*) cat >"$DIR/cookie" ;;
+*)
+  cat >"$DIR/cookie"
+  for arg; do echo "$arg"; done >"$DIR/tunnel"
+  ;;
 esac
 EOF
 # keys/NAME holds the output of `security -g`, or the plain secret on Linux.
@@ -96,6 +102,15 @@ for SYSTEM in Darwin Linux; do
     keys 'pü\w'
     login 'pü\w'
   fi
+
+  out="$(cat "$dir/tunnel")"
+  case "$out" in *--script=*) fail "connect changes the routes" ;; esac
+  run 0 split
+  equal "Connected."
+  out="$(cat "$dir/tunnel")"
+  contains "--script=INTERNAL_IP4_DNS= "
+  contains "CISCO_SPLIT_INC_0_ADDR=129.132.0.0"
+  contains "'/etc/vpnc script'"
 
   export OC_FAIL="Failed to connect to host"
   run 1 connect

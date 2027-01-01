@@ -12,6 +12,7 @@ KEY_TOTP="ETHZ_TOTP_TOKEN"   # stored secret: ETHZ TOTP secret (base32)
 REALM="student-net"
 SERVER="https://sslvpn.ethz.ch/$REALM"
 PID_FILE="/var/run/ethz-vpn.pid"
+route_script="" # empty: use the routes of the server
 
 HELP_MESSAGE="\
 Usage: ethz-vpn.sh <command>
@@ -19,6 +20,7 @@ Usage: ethz-vpn.sh <command>
 Commands:
     setup        Store the credentials (macOS: also install openconnect)
     connect      Connect to the VPN (with automatic 2FA)
+    split        Connect, but use the VPN only for ETHZ addresses
     disconnect   Disconnect from the VPN
     toggle       Connect if disconnected, disconnect if connected
     status       Show the connection status (exit code 1 if disconnected)
@@ -183,9 +185,23 @@ If it is the credentials, run 'ethz-vpn.sh setup' to correct them."
     --cookie-on-stdin --useragent=AnyConnect \
     --servercert="$(field FINGERPRINT)" ${resolve:+--resolve="$resolve"} \
     --interface="$INTERFACE" --pid-file="$PID_FILE" \
+    ${route_script:+--script="$route_script"} \
     --background --syslog --quiet "$(field CONNECT_URL)" ||
     die "could not start the tunnel."
   echo "Connected."
+}
+
+# The server sends a route for all traffic. Packets of another VPN, for example
+# Tailscale, do not fit in this tunnel. Here only the ETHZ networks use it, and
+# DNS and IPv6 do not change. vpnc-script reads these variables.
+split() {
+  helper="$(LC_ALL=C openconnect --version | sed -n 's/^Default vpnc-script.*: //p')"
+  [ -n "$helper" ] || die "openconnect has no default vpnc-script."
+  route_script="INTERNAL_IP4_DNS= INTERNAL_IP6_ADDRESS= INTERNAL_IP6_NETMASK= CISCO_SPLIT_INC=2 \
+CISCO_SPLIT_INC_0_ADDR=129.132.0.0 CISCO_SPLIT_INC_0_MASK=255.255.0.0 CISCO_SPLIT_INC_0_MASKLEN=16 \
+CISCO_SPLIT_INC_1_ADDR=82.130.64.0 CISCO_SPLIT_INC_1_MASK=255.255.192.0 CISCO_SPLIT_INC_1_MASKLEN=18 \
+'$helper'"
+  connect
 }
 
 disconnect() {
@@ -214,7 +230,7 @@ status() {
 }
 
 case "${1:-}" in
-setup | connect | disconnect | status) "$1" ;;
+setup | connect | split | disconnect | status) "$1" ;;
 toggle) if connected; then disconnect; else connect; fi ;;
 stats)
   connected || die "not connected."
